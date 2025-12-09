@@ -1,0 +1,2063 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Almoxarifado</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script type="importmap">
+        {
+            "imports": {
+                "vue": "https://cdn.jsdelivr.net/npm/vue@3.3.4/dist/vue.esm-browser.js"
+            }
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div id="app" v-cloak>
+        <!-- Popup Notifications -->
+        <transition name="popup">
+            <div v-if="notification.show" class="notification" :class="notification.type">
+                <i :class="notificationIcon"></i>
+                <span>{{ notification.message }}</span>
+                <button @click="hideNotification" class="notification-close">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </transition>
+
+        <!-- Login Screen -->
+        <div v-if="!isAuthenticated" class="login-screen">
+            <div class="login-container">
+                <div class="login-header">
+                    <div class="logo">
+                        <img src="img/logo.png" alt="Logo" style="height: 40px;">
+                        <h1>Almoxarifado</h1>
+                    </div>
+                    <p>Sistema de Controle de Estoque</p>
+                </div>
+                
+                <form @submit.prevent="login" class="login-form">
+                    <div class="form-group">
+                        <input 
+                            type="text" 
+                            v-model="loginForm.username" 
+                            placeholder="Usuário"
+                            required
+                        >
+                        <i class="fas fa-user"></i>
+                    </div>
+                    
+                    <div class="form-group">
+                        <input 
+                            type="password" 
+                            v-model="loginForm.password" 
+                            placeholder="Senha"
+                            required
+                        >
+                        <i class="fas fa-lock"></i>
+                    </div>
+                    
+                    <button type="submit" class="btn-primary">
+                        <i class="fas fa-sign-in-alt"></i>
+                        Entrar
+                    </button>
+                </form>
+                
+                <div class="login-help">
+                    <p><strong>Primeiro acesso:</strong></p>
+                    <p>Usuário: <code>admin</code> | Senha: <code>admin</code></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Application -->
+        <div v-else class="app" :class="{ 'sidebar-mobile-open': isMobileSidebarOpen }">
+            <!-- Mobile overlay -->
+            <div v-if="isMobileSidebarOpen" @click="closeMobileSidebar" class="mobile-sidebar-overlay"></div>
+
+            <!-- Sidebar -->
+            <aside class="sidebar" :class="{ 'sidebar-collapsed': sidebarCollapsed, 'sidebar-open': isMobileSidebarOpen }">
+                <div class="sidebar-header">
+                    <div class="logo">
+                        <img src="img/logo.png" alt="Logo" style="height: 30px;">
+                        <span v-if="!sidebarCollapsed">Almoxarifado</span>
+                        <!-- Botão hambúrguer dentro do sidebar, ao lado do nome -->
+                        <button @click="toggleSidebar" class="sidebar-header-hamburger" aria-label="Abrir/Fechar menu">
+                            <i class="fas fa-bars"></i>
+                        </button>
+                    </div>
+                    <!-- manter botão externo (pode ser ocultado via CSS em alguns viewports) -->
+                    <button @click="toggleSidebar" class="sidebar-toggle">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                </div>
+
+                <nav class="sidebar-nav">
+                    <a href="#" @click="setActiveView('dashboard')" 
+                       :class="{ active: activeView === 'dashboard' }"
+                       class="nav-item">
+                        <i class="fas fa-chart-line"></i>
+                        <span v-if="!sidebarCollapsed">Dashboard</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('products')" 
+                       :class="{ active: activeView === 'products' }"
+                       class="nav-item" v-if="hasPermission('view_products')">
+                        <i class="fas fa-boxes"></i>
+                        <span v-if="!sidebarCollapsed">Produtos</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('entries')" 
+                       :class="{ active: activeView === 'entries' }"
+                       class="nav-item" v-if="hasPermission('view_entries')">
+                        <i class="fas fa-arrow-down"></i>
+                        <span v-if="!sidebarCollapsed">Entradas</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('exits')" 
+                       :class="{ active: activeView === 'exits' }"
+                       class="nav-item" v-if="hasPermission('view_exits')">
+                        <i class="fas fa-arrow-up"></i>
+                        <span v-if="!sidebarCollapsed">Saídas</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('signatures')" 
+                       :class="{ active: activeView === 'signatures' }"
+                       class="nav-item" v-if="hasPermission('sign_requests')">
+                        <i class="fas fa-file-signature"></i>
+                        <span v-if="!sidebarCollapsed">Assinar Requisições</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('people')" 
+                       :class="{ active: activeView === 'people' }"
+                       class="nav-item" v-if="hasPermission('view_people')">
+                        <i class="fas fa-users"></i>
+                        <span v-if="!sidebarCollapsed">Pessoas</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('users')" 
+                       :class="{ active: activeView === 'users' }"
+                       class="nav-item" v-if="hasPermission('manage_users')">
+                        <i class="fas fa-user-cog"></i>
+                        <span v-if="!sidebarCollapsed">Usuários</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('reports')" 
+                       :class="{ active: activeView === 'reports' }"
+                       class="nav-item">
+                        <i class="fas fa-file-alt"></i>
+                        <span v-if="!sidebarCollapsed">Relatórios</span>
+                    </a>
+                    
+                    <a href="#" @click="setActiveView('audit')" 
+                       :class="{ active: activeView === 'audit' }"
+                       class="nav-item" v-if="hasPermission('view_audit')">
+                        <i class="fas fa-history"></i>
+                        <span v-if="!sidebarCollapsed">Auditoria</span>
+                    </a>
+                </nav>
+
+                <div class="sidebar-footer">
+                    <div class="user-info" v-if="!sidebarCollapsed">
+                        <div class="user-avatar">
+                            <i class="fas fa-user"></i>
+                        </div>
+                        <div class="user-details">
+                            <span class="user-name">{{ currentUser.name }}</span>
+                            <span class="user-role">{{ getRoleName(currentUser.role) }}</span>
+                        </div>
+                        <button @click="logout" class="logout-btn">
+                            <i class="fas fa-sign-out-alt"></i>
+                            <span v-if="!sidebarCollapsed">Sair</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main Content -->
+            <main class="main-content">
+                <!-- Modern Mobile Navbar -->
+                <div class="mobile-navbar">
+                    <div class="mobile-navbar-container">
+                        <button @click="toggleSidebar" class="navbar-menu-btn">
+                            <i class="fas fa-bars"></i>
+                        </button>
+                        <div class="navbar-brand">
+                            <img src="img/logo.png" alt="Logo" class="navbar-logo">
+                            <span class="navbar-title">Almoxarifado</span>
+                        </div>
+                        <button @click="toggleUserMenu" class="navbar-user-btn">
+                            <i class="fas fa-user-circle"></i>
+                        </button>
+                    </div>
+                    
+                    <!-- Mobile Bottom Navigation -->
+                    <nav class="mobile-bottom-nav">
+                        <a href="#" @click="setActiveView('dashboard')" 
+                           :class="{ active: activeView === 'dashboard' }"
+                           class="nav-bottom-item">
+                            <i class="fas fa-chart-line"></i>
+                            <span>Dashboard</span>
+                        </a>
+                        <a href="#" @click="setActiveView('products')" 
+                           :class="{ active: activeView === 'products' }"
+                           class="nav-bottom-item" v-if="hasPermission('view_products')">
+                            <i class="fas fa-boxes"></i>
+                            <span>Produtos</span>
+                        </a>
+                        <a href="#" @click="setActiveView('entries')" 
+                           :class="{ active: activeView === 'entries' }"
+                           class="nav-bottom-item" v-if="hasPermission('view_entries')">
+                            <i class="fas fa-arrow-down"></i>
+                            <span>Entradas</span>
+                        </a>
+                        <a href="#" @click="setActiveView('exits')" 
+                           :class="{ active: activeView === 'exits' }"
+                           class="nav-bottom-item" v-if="hasPermission('view_exits')">
+                            <i class="fas fa-arrow-up"></i>
+                            <span>Saídas</span>
+                        </a>
+                        <a href="#" @click="setActiveView('reports')" 
+                           :class="{ active: activeView === 'reports' }"
+                           class="nav-bottom-item">
+                            <i class="fas fa-file-alt"></i>
+                            <span>Relatórios</span>
+                        </a>
+                        <a href="#" @click="setActiveView('signatures')"
+                           :class="{ active: activeView === 'signatures' }"
+                           class="nav-bottom-item" v-if="hasPermission('sign_requests')">
+                            <i class="fas fa-file-signature"></i>
+                            <span>Assinar</span>
+                        </a>
+                        <a href="#" @click="setActiveView('people')"
+                           :class="{ active: activeView === 'people' }"
+                           class="nav-bottom-item" v-if="hasPermission('view_people')">
+                            <i class="fas fa-users"></i>
+                            <span>Pessoas</span>
+                        </a>
+                        <a href="#" @click="setActiveView('users')"
+                           :class="{ active: activeView === 'users' }"
+                           class="nav-bottom-item" v-if="hasPermission('manage_users')">
+                            <i class="fas fa-user-cog"></i>
+                            <span>Usuários</span>
+                        </a>
+                        <a href="#" @click="setActiveView('audit')"
+                           :class="{ active: activeView === 'audit' }"
+                           class="nav-bottom-item" v-if="hasPermission('view_audit')">
+                            <i class="fas fa-history"></i>
+                            <span>Audit.</span>
+                        </a>
+                    </nav>
+                </div>
+
+                <!-- Dashboard -->
+                <div v-if="activeView === 'dashboard'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-chart-line"></i> Dashboard</h1>
+                    </div>
+                    
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-icon bg-blue">
+                                <i class="fas fa-boxes"></i>
+                            </div>
+                            <div class="stat-content">
+                                <span class="stat-number">{{ products.length }}</span>
+                                <span class="stat-label">Produtos</span>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon bg-green">
+                                <i class="fas fa-arrow-down"></i>
+                            </div>
+                            <div class="stat-content">
+                                <span class="stat-number">{{ entries.length }}</span>
+                                <span class="stat-label">Entradas</span>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon bg-orange">
+                                <i class="fas fa-arrow-up"></i>
+                            </div>
+                            <div class="stat-content">
+                                <span class="stat-number">{{ completedExits.length }}</span>
+                                <span class="stat-label">Saídas</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-card">
+                            <div class="stat-icon bg-warning">
+                                <i class="fas fa-exclamation-circle"></i>
+                            </div>
+                            <div class="stat-content">
+                                <span class="stat-number">{{ criticalStockProducts.length }}</span>
+                                <span class="stat-label">Estoque Crítico</span>
+                            </div>
+                        </div>
+                        
+                        <div class="stat-card">
+                            <div class="stat-icon bg-red">
+                                <i class="fas fa-box-open"></i>
+                            </div>
+                            <div class="stat-content">
+                                <span class="stat-number">{{ zeroStockProducts.length }}</span>
+                                <span class="stat-label">Estoque Zerado</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-exclamation-circle"></i> Produtos com Estoque Crítico</h3>
+                            </div>
+                            <div class="card-content">
+                                <div v-if="criticalStockProducts.length > 0" class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Produto</th>
+                                                <th>Estoque</th>
+                                                <th>Mínimo</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="product in criticalStockProducts" :key="product.id">
+                                                <td>{{ product.name }}</td>
+                                                <td class="text-warning">{{ product.stock }}</td>
+                                                <td>{{ product.minStock }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div v-else class="empty-state">
+                                    <i class="fas fa-check-circle"></i>
+                                    <p>Nenhum produto com estoque crítico.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-box-open"></i> Produtos Zerados</h3>
+                            </div>
+                            <div class="card-content">
+                                <div v-if="zeroStockProducts.length > 0" class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Produto</th>
+                                                <th>Estoque</th>
+                                                <th>Mínimo</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="product in zeroStockProducts" :key="product.id">
+                                                <td>{{ product.name }}</td>
+                                                <td class="text-danger">{{ product.stock }}</td>
+                                                <td>{{ product.minStock }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div v-else class="empty-state">
+                                    <i class="fas fa-check-circle"></i>
+                                    <p>Nenhum produto com estoque zerado.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h3><i class="fas fa-clock"></i> Movimentações Recentes</h3>
+                            </div>
+                            <div class="card-content">
+                                <div v-if="recentMovements.length > 0" class="movements-list">
+                                    <div v-for="movement in recentMovements" :key="movement.id" class="movement-item">
+                                        <div class="movement-icon" :class="`bg-${movement.type === 'entry' ? 'green' : 'orange'}`">
+                                            <i :class="`fas fa-arrow-${movement.type === 'entry' ? 'down' : 'up'}`"></i>
+                                        </div>
+                                        <div class="movement-details">
+                                            <span class="movement-product">{{ movement.productName }}</span>
+                                            <span class="movement-info">{{ movement.quantity }} {{ movement.unit }} - {{ formatDate(movement.date) }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div v-else class="empty-state">
+                                    <i class="fas fa-info-circle"></i>
+                                    <p>Nenhuma movimentação recente</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                                    <h3><i class="fas fa-calendar-times"></i> Controle de Validade</h3>
+                                    <div class="filter-group">
+                                        <select v-model="expirationFilterDays" class="filter-select">
+                                            <option value="7">Próximos 7 dias</option>
+                                            <option value="30">Próximos 30 dias</option>
+                                            <option value="90">Próximos 90 dias</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card-content">
+                                <div v-if="expiringEntries.length > 0" class="table-container">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Produto</th>
+                                                <th>Qtd. do Lote</th>
+                                                <th>Data de Validade</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr v-for="entry in expiringEntries" :key="entry.id">
+                                                <td>{{ getProductName(entry.productId) }}</td>
+                                                <td>{{ entry.quantity }}</td>
+                                                <td>{{ formatDate(entry.expirationDate) }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div v-else class="empty-state">
+                                    <i class="fas fa-check-circle"></i>
+                                    <p>Nenhum produto próximo do vencimento.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Products Quick Panel -->
+                    <div class="card" style="margin-top: 24px; grid-column: 1 / -1;">
+                        <div class="card-header">
+                            <h3><i class="fas fa-boxes"></i> Produtos (Visão Rápida)</h3>
+                        </div>
+                        <div class="card-content">
+                            <!-- Filters Row: Search and Category Filters -->
+                            <div class="dashboard-filters-row">
+                                <div class="filter-group">
+                                    <label><i class="fas fa-search"></i> Buscar</label>
+                                    <input v-model="dashboardFilters.search" placeholder="Código ou nome..." class="filter-input">
+                                </div>
+                                <div class="filter-group">
+                                    <label><i class="fas fa-tag"></i> Categoria</label>
+                                    <select v-model="dashboardFilters.category" class="filter-select">
+                                        <option value="">Todas</option>
+                                        <option v-for="c in dashboardCategories" :key="c" :value="c">{{ c }}</option>
+                                    </select>
+                                </div>
+                                <div class="filter-group">
+                                    <label><i class="fas fa-cube"></i> Unidade</label>
+                                    <select v-model="dashboardFilters.unit" class="filter-select">
+                                        <option value="">Todas</option>
+                                        <option v-for="u in UNITS" :key="u.code" :value="u.code">{{ u.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="filter-group">
+                                    <label><i class="fas fa-exclamation-circle"></i> Min (extra)</label>
+                                    <input v-model="dashboardFilters.minStockThreshold" type="number" class="filter-input" placeholder="0" style="max-width: 120px;">
+                                </div>
+                                <div class="filter-group">
+                                    <label><i class="fas fa-chart-bar"></i> Top N</label>
+                                    <input v-model.number="dashboardTopN" type="number" min="1" max="50" class="filter-input" style="max-width: 100px;" />
+                                </div>
+                                <div class="filter-actions">
+                                    <button @click="updateCharts" class="btn-primary"><i class="fas fa-check"></i> Aplicar</button>
+                                    <button @click="(dashboardFilters.search='', dashboardFilters.unit='', dashboardFilters.category='', dashboardFilters.minStockThreshold=''); updateCharts()" class="btn-secondary"><i class="fas fa-times"></i> Limpar</button>
+                                    <button @click="exportDashboardCSV" class="btn-info"><i class="fas fa-download"></i> Exportar CSV</button>
+                                </div>
+                            </div>
+
+                            <!-- Products Table -->
+                            <div class="table-container" style="margin-top: 16px;">
+                                <table class="dashboard-products-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Código</th>
+                                            <th>Nome</th>
+                                            <th>Unidade</th>
+                                            <th class="text-center">Estoque</th>
+                                            <th class="text-center">Mínimo</th>
+                                            <th>Categoria</th>
+                                            <th class="text-center">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="p in filteredDashboardProducts" :key="p.id" :class="{ 'row-low-stock': Number(p.stock) <= (Number(p.minStock)||0) }">
+                                            <td class="code-cell"><code>{{ p.code }}</code></td>
+                                            <td class="name-cell" :title="p.name">{{ p.name }}</td>
+                                            <td class="center-cell">{{ p.unit }}</td>
+                                            <td class="center-cell stock-value" :class="{ 'text-danger': Number(p.stock) <= (Number(p.minStock)||0) }"><strong>{{ Number(p.stock).toLocaleString('pt-BR') }}</strong></td>
+                                            <td class="center-cell">{{ Number(p.minStock).toLocaleString('pt-BR') }}</td>
+                                            <td><span class="badge badge-info" v-if="p.category">{{ p.category }}</span><span v-else class="text-tertiary">—</span></td>
+                                            <td class="center-cell">
+                                                <span v-if="Number(p.stock) <= 0" class="badge badge-danger">Sem estoque</span>
+                                                <span v-else-if="Number(p.stock) <= (Number(p.minStock)||0)" class="badge badge-warning">Crítico</span>
+                                                <span v-else class="badge badge-success">OK</span>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <div v-if="filteredDashboardProducts.length === 0" class="empty-state" style="margin-top: 20px;">
+                                    <i class="fas fa-inbox"></i>
+                                    <p>Nenhum produto encontrado com os filtros aplicados</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Products -->
+                <div v-if="activeView === 'products'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-boxes"></i> Produtos</h1>
+                        <div class="view-actions">
+                            <div class="search-box">
+                                <i class="fas fa-search"></i>
+                                <input v-model="searchTerms.products" placeholder="Buscar produtos...">
+                            </div>
+                            <button @click="openModal('product')" class="btn-primary" v-if="hasPermission('create_products')">
+                                <i class="fas fa-plus"></i>
+                                Novo Produto
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="card">
+                        <div class="table-container">
+                            <table class="dashboard-table">
+                                <thead>
+                                    <tr>
+                                        <th>Código</th>
+                                        <th>Nome</th>
+                                        <th>Unidade</th>
+                                        <th>Estoque</th>
+                                        <th>Mínimo</th>
+                                        <th>Local</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="product in filteredProducts" :key="product.id">
+                                        <td><code>{{ product.code }}</code></td>
+                                        <td>{{ product.name }}</td>
+                                        <td>{{ product.unit }}</td>
+                                        <td :class="{ 'text-danger': product.stock <= product.minStock }">
+                                            {{ product.stock }}
+                                        </td>
+                                        <td>{{ product.minStock }}</td>
+                                        <td>{{ product.location || '-' }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="editProduct(product)" class="btn-icon btn-warning" v-if="hasPermission('edit_products')" title="Editar produto">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button @click="viewProductHistory(product)" class="btn-icon btn-info" title="Histórico do produto">
+                                                    <i class="fas fa-history"></i>
+                                                </button>
+                                                <button @click="deleteProduct(product)" class="btn-icon btn-danger" v-if="hasPermission('delete_products')" title="Excluir produto">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Entries -->
+                <div v-if="activeView === 'entries'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-arrow-down"></i> Entradas</h1>
+                        <div class="view-actions">
+                            <div class="search-box">
+                                <i class="fas fa-search"></i>
+                                <input v-model="searchTerms.entries" placeholder="Buscar entradas...">
+                            </div>
+                            <button @click="openModal('entry')" class="btn-primary" v-if="hasPermission('create_entries')">
+                                <i class="fas fa-plus"></i>
+                                Nova Entrada
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="card">
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Data</th>
+                                        <th>Produto</th>
+                                        <th>Quantidade</th>
+                                        <th>Documento</th>
+                                        <th>Responsável</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="entry in filteredEntries" :key="entry.id">
+                                        <td>{{ formatDate(entry.date) }}</td>
+                                        <td>{{ getProductName(entry.productId) }}</td>
+                                        <td>{{ entry.quantity }} {{ getProductUnit(entry.productId) }}</td>
+                                        <td>{{ entry.document || '-' }}</td>
+                                        <td>{{ getPersonName(entry.responsibleId) }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="viewEntry(entry)" class="btn-icon btn-info" title="Visualizar entrada">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                                <button @click="editEntry(entry)" class="btn-icon btn-warning" v-if="hasPermission('edit_entries')" title="Editar entrada">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button @click="deleteEntry(entry)" class="btn-icon btn-danger" v-if="hasPermission('delete_entries')" title="Excluir entrada">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Requisições -->
+                <div v-if="activeView === 'exits'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-arrow-up"></i> Requisições</h1>
+                        <div class="view-actions">
+                            <div class="search-box">
+                                <i class="fas fa-search"></i>
+                                <input v-model="searchTerms.exits" placeholder="Buscar requisições...">
+                            </div>
+                            <button @click="openModal('exit')" class="btn-primary" v-if="hasPermission('create_exits')">
+                                <i class="fas fa-plus"></i>
+                                Nova Requisição
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Advanced Filters -->
+                    <div class="exits-filters card">
+                        <div class="filter-group">
+                            <label>Setor</label>
+                            <select v-model="exitsFilters.sector" class="filter-select">
+                                <option value="">Todos os setores</option>
+                                <option v-for="p in people" :key="p.sector" :value="p.sector">{{ p.sector }}</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Secretaria</label>
+                            <select v-model="exitsFilters.department" class="filter-select">
+                                <option value="">Todas as secretarias</option>
+                                <option v-for="p in people" :key="p.department" :value="p.department">{{ p.department }}</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Produto</label>
+                            <select v-model="exitsFilters.productId" class="filter-select">
+                                <option value="">Todos os produtos</option>
+                                <option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }}</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Data Inicial</label>
+                            <input v-model="exitsFilters.dateFrom" type="date" class="filter-input">
+                        </div>
+                        <div class="filter-group">
+                            <label>Data Final</label>
+                            <input v-model="exitsFilters.dateTo" type="date" class="filter-input">
+                        </div>
+                        <div class="filter-group" style="margin-left:auto;">
+                            <button @click="clearExitFilters" class="btn-secondary">
+                                <i class="fas fa-times"></i>
+                                Limpar Filtros
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Tabs Section -->
+                    <div class="tabs">
+                        <button @click="exitTab = 'open'" :class="{ active: exitTab === 'open' }" class="tab-button">
+                            <i class="fas fa-folder-open"></i>
+                            Abertas ({{ filteredOpenExits.length }})
+                        </button>
+                        <button @click="exitTab = 'pending_signature'" :class="{ active: exitTab === 'pending_signature' }" class="tab-button" v-if="hasPermission('sign_requests')">
+                            <i class="fas fa-file-signature"></i>
+                            Aguardando Assinatura ({{ filteredPendingSignatureExits.length }})
+                        </button>
+                        <button @click="exitTab = 'pending_delivery'" :class="{ active: exitTab === 'pending_delivery' }" class="tab-button">
+                            <i class="fas fa-hourglass-half"></i>
+                            Aguardando Entrega ({{ filteredPendingDeliveryExits.length }})
+                        </button>
+                        <button @click="exitTab = 'completed'" :class="{ active: exitTab === 'completed' }" class="tab-button">
+                            <i class="fas fa-check-circle"></i>
+                            Concluídas ({{ filteredCompletedExits.length }})
+                        </button>
+                        <button @click="exitTab = 'canceled'" :class="{ active: exitTab === 'canceled' }" class="tab-button">
+                            <i class="fas fa-ban"></i>
+                            Canceladas ({{ filteredCanceledExits.length }})
+                        </button>
+                        <button @click="exitTab = 'all'" :class="{ active: exitTab === 'all' }" class="tab-button">
+                            <i class="fas fa-list"></i>
+                            Todas ({{ filteredAllExits.length }})
+                        </button>
+                    </div>
+
+                    <!-- Open Exits -->
+                    <div v-if="exitTab === 'open'" class="exits-grid">
+                        <div v-if="filteredOpenExits.length === 0" class="empty-state">
+                            <i class="fas fa-inbox"></i>
+                            <p>Nenhuma requisição aberta</p>
+                        </div>
+                        <div v-for="exit in filteredOpenExits" :key="exit.id" class="exit-card">
+                            <div class="exit-header">
+                                <div class="exit-number">#{{ exit.number || exit.id.substring(0, 8) }}</div>
+                                <div class="exit-date">{{ formatDate(exit.date) }}</div>
+                                <div class="exit-status open">
+                                    <i class="fas fa-folder-open"></i>
+                                    Aberta
+                                </div>
+                            </div>
+                            <div class="exit-content">
+                                <div class="exit-info">
+                                    <div class="info-item"><span class="label">Requisitante:</span><span class="value">{{ getPersonName(exit.requesterId) }}</span></div>
+                                    <div class="info-item"><span class="label">Setor:</span><span class="value">{{ getPeopleSector(exit.requesterId) }}</span></div>
+                                    <div class="info-item"><span class="label">Responsável:</span><span class="value">{{ getPersonName(exit.responsibleId) }}</span></div>
+                                </div>
+                                <div class="exit-items">
+                                    <div class="items-header"><i class="fas fa-list"></i>Itens ({{ exit.items.length }})</div>
+                                    <div class="items-list">
+                                        <div v-for="item in exit.items" :key="item.productId" class="item">
+                                            <span class="item-quantity">{{ item.quantity }}</span>
+                                            <span class="item-name">{{ getProductName(item.productId) }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="exit-actions">
+                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-sm btn-secondary"><i class="fas fa-eye"></i> Prova</button>
+                                <button @click="viewExit(exit)" class="btn-sm btn-info"><i class="fas fa-eye"></i></button>
+                                <button @click="editExit(exit)" class="btn-sm btn-warning" v-if="hasPermission('edit_exits')"><i class="fas fa-edit"></i></button>
+                                <button @click="deleteExit(exit)" class="btn-sm btn-danger" v-if="hasPermission('delete_exits')"><i class="fas fa-trash"></i></button>
+                                <button v-if="exit.signatureType === 'electronic' && !exit.signed && currentUser && currentUser.personId === exit.requesterId" @click="signExit(exit)" class="btn-sm btn-primary"><i class="fas fa-file-signature"></i> Assinar</button>
+                                <button @click="markPendingDelivery(exit)" class="btn-sm btn-primary" v-if="hasPermission('complete_exits') && exit.signatureType === 'printed'"><i class="fas fa-forward"></i> Enviar Assinatura</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pending Signature Exits -->
+                    <div v-if="exitTab === 'pending_signature'" class="exits-grid">
+                        <div v-if="filteredPendingSignatureExits.length === 0" class="empty-state">
+                            <i class="fas fa-file-signature"></i>
+                            <p>Nenhuma requisição aguardando assinatura</p>
+                        </div>
+                        <div v-for="exit in filteredPendingSignatureExits" :key="exit.id" class="exit-card highlight-warning">
+                            <div class="exit-header">
+                                <div class="exit-number">#{{ exit.number || exit.id.substring(0, 8) }}</div>
+                                <div class="exit-date">{{ formatDate(exit.date) }}</div>
+                                <div class="exit-status signature-pending">
+                                    <i class="fas fa-file-signature"></i>
+                                    Aguardando Assinatura
+                                </div>
+                            </div>
+                            <div class="exit-content">
+                                <div class="exit-info">
+                                    <div class="info-item"><span class="label">Requisitante:</span><span class="value">{{ getPersonName(exit.requesterId) }}</span></div>
+                                    <div class="info-item"><span class="label">Responsável:</span><span class="value">{{ getPersonName(exit.responsibleId) }}</span></div>
+                                </div>
+                                <div class="exit-items">
+                                    <div class="items-header"><i class="fas fa-list"></i>Itens ({{ exit.items.length }})</div>
+                                    <div class="items-list">
+                                        <div v-for="item in exit.items" :key="item.productId" class="item">
+                                            <span class="item-quantity">{{ item.quantity }}</span>
+                                            <span class="item-name">{{ getProductName(item.productId) }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="exit-actions">
+                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-sm btn-secondary"><i class="fas fa-eye"></i> Prova</button>
+                                <button @click="viewExit(exit)" class="btn-sm btn-info"><i class="fas fa-eye"></i></button>
+                                <button @click="signExit(exit)" class="btn-sm btn-success" v-if="currentUser && currentUser.personId === exit.requesterId"><i class="fas fa-check"></i> Assinar</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pending Delivery Exits -->
+                    <div v-if="exitTab === 'pending_delivery'" class="exits-grid">
+                        <div v-if="filteredPendingDeliveryExits.length === 0" class="empty-state">
+                            <i class="fas fa-hourglass-half"></i>
+                            <p>Nenhuma requisição aguardando entrega</p>
+                        </div>
+                        <div v-for="exit in filteredPendingDeliveryExits" :key="exit.id" class="exit-card highlight-info">
+                            <div class="exit-header">
+                                <div class="exit-number">#{{ exit.number || exit.id.substring(0, 8) }}</div>
+                                <div class="exit-date">{{ formatDate(exit.date) }}</div>
+                                <div class="exit-status delivery-pending">
+                                    <i class="fas fa-hourglass-half"></i>
+                                    Aguardando Entrega
+                                </div>
+                            </div>
+                            <div class="exit-content">
+                                <div class="exit-info">
+                                    <div class="info-item"><span class="label">Requisitante:</span><span class="value">{{ getPersonName(exit.requesterId) }}</span></div>
+                                    <div class="info-item"><span class="label">Responsável:</span><span class="value">{{ getPersonName(exit.responsibleId) }}</span></div>
+                                </div>
+                                <div class="exit-items">
+                                    <div class="items-header"><i class="fas fa-list"></i>Itens ({{ exit.items.length }})</div>
+                                    <div class="items-list">
+                                        <div v-for="item in exit.items" :key="item.productId" class="item">
+                                            <span class="item-quantity">{{ item.quantity }}</span>
+                                            <span class="item-name">{{ getProductName(item.productId) }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="exit-actions">
+                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-sm btn-secondary"><i class="fas fa-eye"></i> Prova</button>
+                                <button @click="viewExit(exit)" class="btn-sm btn-info"><i class="fas fa-eye"></i></button>
+                                <button @click="printExit(exit)" class="btn-sm btn-secondary"><i class="fas fa-print"></i></button>
+                                <button @click="completeExit(exit)" class="btn-sm btn-success" v-if="hasPermission('complete_exits')"><i class="fas fa-check"></i> Finalizar</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Completed Exits -->
+                    <div v-if="exitTab === 'completed'" class="card">
+                        <div v-if="filteredCompletedExits.length === 0" class="empty-state" style="padding: 40px;">
+                            <i class="fas fa-check-circle"></i>
+                            <p>Nenhuma requisição concluída</p>
+                        </div>
+                        <div v-else class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Número</th>
+                                        <th>Data</th>
+                                        <th>Requisitante</th>
+                                        <th>Itens</th>
+                                        <th>Concluída em</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="exit in filteredCompletedExits" :key="exit.id">
+                                        <td><code>#{{ exit.number || exit.id.substring(0, 8) }}</code></td>
+                                        <td>{{ formatDate(exit.date) }}</td>
+                                        <td>{{ getPersonName(exit.requesterId) }}</td>
+                                        <td>{{ exit.items.length }} itens</td>
+                                        <td>{{ formatDate(exit.completedAt) }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-icon btn-secondary"><i class="fas fa-certificate"></i></button>
+                                                <button @click="viewExit(exit)" class="btn-icon btn-info"><i class="fas fa-eye"></i></button>
+                                                <button @click="printExit(exit)" class="btn-icon btn-secondary"><i class="fas fa-print"></i></button>
+                                                <button @click="deleteExit(exit)" class="btn-icon btn-danger" v-if="hasPermission('delete_exits')"><i class="fas fa-trash"></i></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Canceled Exits -->
+                    <div v-if="exitTab === 'canceled'" class="card">
+                        <div v-if="filteredCanceledExits.length === 0" class="empty-state" style="padding: 40px;">
+                            <i class="fas fa-ban"></i>
+                            <p>Nenhuma requisição cancelada</p>
+                        </div>
+                        <div v-else class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Número</th>
+                                        <th>Data</th>
+                                        <th>Requisitante</th>
+                                        <th>Cancelada em</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="exit in filteredCanceledExits" :key="exit.id">
+                                        <td><code>#{{ exit.number || exit.id.substring(0, 8) }}</code></td>
+                                        <td>{{ formatDate(exit.date) }}</td>
+                                        <td>{{ getPersonName(exit.requesterId) }}</td>
+                                        <td>{{ formatDate(exit.canceledAt) }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-icon btn-secondary"><i class="fas fa-certificate"></i></button>
+                                                <button @click="viewExit(exit)" class="btn-icon btn-info"><i class="fas fa-eye"></i></button>
+                                                <button @click="deleteExit(exit)" class="btn-icon btn-danger" v-if="hasPermission('delete_exits')"><i class="fas fa-trash"></i></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- All Exits -->
+                    <div v-if="exitTab === 'all'" class="card">
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Número</th>
+                                        <th>Data</th>
+                                        <th>Requisitante</th>
+                                        <th>Status</th>
+                                        <th>Itens</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="exit in filteredAllExits" :key="exit.id">
+                                        <td><code>#{{ exit.number || exit.id.substring(0, 8) }}</code></td>
+                                        <td>{{ formatDate(exit.date) }}</td>
+                                        <td>{{ getPersonName(exit.requesterId) }}</td>
+                                        <td><span class="badge" :class="`badge-${exit.status}`">{{ getExitStatusName(exit.status) }}</span></td>
+                                        <td>{{ exit.items.length }} itens</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="viewProof(exit)" v-if="exit.attachment || exit.signed" class="btn-icon btn-secondary"><i class="fas fa-certificate"></i></button>
+                                                <button @click="viewExit(exit)" class="btn-icon btn-info"><i class="fas fa-eye"></i></button>
+                                                <button @click="printExit(exit)" class="btn-icon btn-secondary"><i class="fas fa-print"></i></button>
+                                                <button @click="deleteExit(exit)" class="btn-icon btn-danger" v-if="hasPermission('delete_exits')"><i class="fas fa-trash"></i></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Signatures (Requisitante area) -->
+                <div v-if="activeView === 'signatures'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-file-signature"></i> Assinar Requisições</h1>
+                        <div class="view-actions">
+                            <div class="search-box">
+                                <i class="fas fa-search"></i>
+                                <input v-model="searchTerms.exits" placeholder="Buscar minhas requisições...">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-content">
+                            <div v-if="(filteredPendingSignatureExits.filter(e => e.requesterId === (currentUser && currentUser.personId)).length) === 0" class="empty-state">
+                                <i class="fas fa-file-signature"></i>
+                                <p>Você não possui requisições eletrônicas pendentes de assinatura</p>
+                            </div>
+
+                            <div class="exits-grid">
+                                <div v-for="exit in filteredPendingSignatureExits.filter(e => e.requesterId === (currentUser && currentUser.personId))" :key="exit.id" class="exit-card">
+                                    <div class="exit-header">
+                                        <div class="exit-number">#{{ exit.number || exit.id.substring(0, 8) }}</div>
+                                        <div class="exit-date">{{ formatDate(exit.date) }}</div>
+                                        <div class="exit-status signature-pending">
+                                            <i class="fas fa-file-signature"></i>
+                                            Aguardando Sua Assinatura
+                                        </div>
+                                    </div>
+                                    <div class="exit-content">
+                                        <div class="exit-info">
+                                            <div class="info-item"><span class="label">Requisitante:</span><span class="value">{{ getPersonName(exit.requesterId) }}</span></div>
+                                            <div class="info-item"><span class="label">Responsável:</span><span class="value">{{ getPersonName(exit.responsibleId) }}</span></div>
+                                        </div>
+                                        <div class="exit-items">
+                                            <div class="items-header"><i class="fas fa-list"></i>Itens ({{ exit.items.length }})</div>
+                                            <div class="items-list">
+                                                <div v-for="item in exit.items" :key="item.productId" class="item">
+                                                    <span class="item-quantity">{{ item.quantity }}</span>
+                                                    <span class="item-name">{{ getProductName(item.productId) }}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="exit-actions">
+                                        <button @click="viewExit(exit)" class="btn-sm btn-info"><i class="fas fa-eye"></i></button>
+                                        <button @click="signExit(exit)" class="btn-sm btn-success"><i class="fas fa-check"></i> Assinar</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- People -->
+                <div v-if="activeView === 'people'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-users"></i> Pessoas</h1>
+                        <div class="view-actions">
+                            <div class="search-box">
+                                <i class="fas fa-search"></i>
+                                <input v-model="searchTerms.people" placeholder="Buscar pessoas...">
+                            </div>
+                            <button @click="openModal('person')" class="btn-primary" v-if="hasPermission('create_people')">
+                                <i class="fas fa-plus"></i>
+                                Nova Pessoa
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="card">
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Nome</th>
+                                        <th>Email</th>
+                                        <th>Cargo</th>
+                                        <th>Departamento</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="person in filteredPeople" :key="person.id">
+                                        <td>{{ person.name }}</td>
+                                        <td>{{ person.email || '-' }}</td>
+                                        <td>{{ person.position || '-' }}</td>
+                                        <td>{{ person.department || '-' }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="editPerson(person)" class="btn-icon btn-warning" v-if="hasPermission('edit_people')" title="Editar pessoa">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button @click="deletePerson(person)" class="btn-icon btn-danger" v-if="hasPermission('delete_people')" title="Excluir pessoa">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Users -->
+                <div v-if="activeView === 'users'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-user-cog"></i> Usuários</h1>
+                        <div class="view-actions">
+                            <button @click="openModal('user')" class="btn-primary" v-if="hasPermission('create_users')">
+                                <i class="fas fa-plus"></i>
+                                Novo Usuário
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="card">
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Usuário</th>
+                                        <th>Pessoa</th>
+                                        <th>Nível</th>
+                                        <th>Último Acesso</th>
+                                        <th>Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="user in users" :key="user.id">
+                                        <td><code>{{ user.username }}</code></td>
+                                        <td>{{ getPersonName(user.personId) }}</td>
+                                        <td>
+                                            <span class="badge" :class="`badge-${user.role}`">
+                                                {{ getRoleName(user.role) }}
+                                            </span>
+                                        </td>
+                                        <td>{{ user.lastLogin ? formatDate(user.lastLogin) : 'Nunca' }}</td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button @click="editUser(user)" class="btn-icon btn-warning" v-if="hasPermission('edit_users')" title="Editar usuário">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button @click="deleteUser(user)" class="btn-icon btn-danger" v-if="hasPermission('delete_users') && user.id !== currentUser.id" title="Excluir usuário">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Reports -->
+                <div v-if="activeView === 'reports'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-file-alt"></i> Relatórios</h1>
+                    </div>
+
+                    <!-- Report Filters -->
+                    <div class="report-filters">
+                        <div class="filter-row">
+                            <div class="filter-group">
+                                <label>Tipo de Relatório</label>
+                                <select v-model="reportFilters.type" class="filter-select">
+                                    <option value="stock">Estoque</option>
+                                    <option value="movements">Movimentações</option>
+                                    <option value="exits">Saídas</option>
+                                    <option value="entries">Entradas</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Ano</label>
+                                <select v-model="reportFilters.year" class="filter-select">
+                                    <option value="">Todos</option>
+                                    <option v-for="y in availableYears" :key="y" :value="y">{{ y }}</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Data Inicial</label>
+                                <input v-model="reportFilters.dateFrom" type="date" class="filter-input">
+                            </div>
+                            <div class="filter-group">
+                                <label>Data Final</label>
+                                <input v-model="reportFilters.dateTo" type="date" class="filter-input">
+                            </div>
+                            <div class="filter-group">
+                                <label>Produto</label>
+                                <select v-model="reportFilters.productId" class="filter-select">
+                                    <option value="">Todos os produtos</option>
+                                    <option v-for="product in products" :key="product.id" :value="product.id">
+                                        {{ product.name }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="filter-row">
+                            <div class="filter-group">
+                                <label>Pessoa</label>
+                                <select v-model="reportFilters.personId" class="filter-select">
+                                    <option value="">Todas as pessoas</option>
+                                    <option v-for="person in people" :key="person.id" :value="person.id">
+                                        {{ person.name }}
+                                    </option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Status</label>
+                                <select v-model="reportFilters.status" class="filter-select">
+                                    <option value="">Todos os status</option>
+                                    <option value="pending">Pendente</option>
+                                    <option value="completed">Concluída</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>&nbsp;</label>
+                                <button @click="generateFilteredReport" class="btn-primary">
+                                    <i class="fas fa-chart-bar"></i>
+                                    Gerar Relatório
+                                </button>
+                            </div>
+                            <div class="filter-group">
+                                <label>&nbsp;</label>
+                                <button @click="exportReportCSV(reportFilters.type)" class="btn-secondary">
+                                    <i class="fas fa-file-csv"></i>
+                                    Exportar CSV
+                                </button>
+                            </div>
+                            <div class="filter-group">
+                                <label>&nbsp;</label>
+                                <button @click="clearReportFilters" class="btn-secondary">
+                                    <i class="fas fa-times"></i>
+                                    Limpar Filtros
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Section -->
+                    <div class="charts-section">
+                        <div class="card" style="margin-bottom:12px;padding:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                            <div class="filter-group">
+                                <label>Produto</label>
+                                <select v-model="dashboardFilters.productId" class="filter-select">
+                                    <option value="">Todos os produtos</option>
+                                    <option v-for="p in products" :key="p.id" :value="p.id">{{ p.name }}</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Data Inicial</label>
+                                <input v-model="dashboardFilters.dateFrom" type="date" class="filter-input">
+                            </div>
+                            <div class="filter-group">
+                                <label>Data Final</label>
+                                <input v-model="dashboardFilters.dateTo" type="date" class="filter-input">
+                            </div>
+                            <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+                                <button @click="updateCharts" class="btn-primary">Aplicar</button>
+                                <button @click="clearDashboardFilters" class="btn-secondary">Limpar</button>
+                            </div>
+                        </div>
+                        <div class="chart-grid">
+                            <div class="chart-card">
+                                <h3><i class="fas fa-chart-pie"></i> Distribuição de Estoque</h3>
+                                <canvas id="stockChart" width="400" height="200"></canvas>
+                            </div>
+                            <div class="chart-card">
+                                <h3><i class="fas fa-chart-line"></i> Movimentações Mensais</h3>
+                                <canvas id="movementsChart" width="400" height="200"></canvas>
+                            </div>
+                            <div class="chart-card">
+                                <h3><i class="fas fa-layer-group"></i> Distribuição por Categoria</h3>
+                                <canvas id="categoryChart" width="400" height="200"></canvas>
+                            </div>
+                            <div class="chart-card">
+                                <h3><i class="fas fa-exclamation-triangle"></i> Produtos com Estoque Baixo (Top 10)</h3>
+                                <canvas id="lowStockChart" width="400" height="200"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="reports-grid">
+                        <div class="report-card" @click="generateReport('stock')">
+                            <div class="report-icon bg-blue">
+                                <i class="fas fa-boxes"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Relatório de Estoque</h3>
+                                <p>Situação atual do estoque de todos os produtos com indicadores de criticidade</p>
+                            </div>
+                        </div>
+
+                        <div class="report-card" @click="generateReport('lowStock')">
+                            <div class="report-icon bg-red">
+                                <i class="fas fa-exclamation-triangle"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Estoque Baixo</h3>
+                                <p>Produtos com estoque abaixo do mínimo estabelecido</p>
+                            </div>
+                        </div>
+
+                        <div class="report-card" @click="generateReport('movements')">
+                            <div class="report-icon bg-green">
+                                <i class="fas fa-exchange-alt"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Movimentações</h3>
+                                <p>Histórico completo de entradas e saídas do estoque</p>
+                            </div>
+                        </div>
+
+                        <div class="report-card" @click="generateReport('people')">
+                            <div class="report-icon bg-orange">
+                                <i class="fas fa-users"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Relatório de Pessoas</h3>
+                                <p>Lista completa de pessoas cadastradas no sistema</p>
+                            </div>
+                        </div>
+
+                        <div class="report-card" @click="generateReport('pendingExits')">
+                            <div class="report-icon bg-warning">
+                                <i class="fas fa-clock"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Saídas Pendentes</h3>
+                                <p>Requisições de material aguardando finalização</p>
+                            </div>
+                        </div>
+
+                        <div class="report-card" @click="generateReport('completedExits')">
+                            <div class="report-icon bg-success">
+                                <i class="fas fa-check-circle"></i>
+                            </div>
+                            <div class="report-content">
+                                <h3>Saídas Concluídas</h3>
+                                <p>Histórico de requisições de material finalizadas</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Audit -->
+                <div v-if="activeView === 'audit'" class="view">
+                    <div class="view-header">
+                        <h1><i class="fas fa-history"></i> Auditoria</h1>
+                        <div class="view-actions">
+                            <button @click="clearAuditFilters" class="btn-secondary">
+                                <i class="fas fa-filter-circle-xmark"></i>
+                                Limpar Filtros
+                            </button>
+                            <button @click="exportAudit" class="btn-secondary">
+                                <i class="fas fa-download"></i>
+                                Exportar
+                            </button>
+                            <button @click="normalizeStorage" class="btn-danger" v-if="hasPermission('manage_users')" title="Normalizar dados antigos">
+                                <i class="fas fa-database"></i>
+                                Normalizar Armazenamento
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Modern Filter Interface -->
+                    <div class="audit-filters-modern">
+                        <div class="filter-chips">
+                            <div class="filter-chip" :class="{ active: !hasActiveFilters }">
+                                <span>Todos os registros</span>
+                                <span class="chip-count">{{ auditLogs.length }}</span>
+                            </div>
+                        </div>
+                        
+                        <div class="filter-controls">
+                            <div class="search-filter">
+                                <i class="fas fa-search"></i>
+                                <input v-model="auditFilters.search" placeholder="Buscar por descrição, usuário...">
+                            </div>
+                            
+                            <div class="quick-filters">
+                                <select v-model="auditFilters.action" class="filter-select-modern">
+                                    <option value="">Todas as ações</option>
+                                    <option value="create">Criações</option>
+                                    <option value="update">Edições</option>
+                                    <option value="delete">Exclusões</option>
+                                    <option value="complete">Finalizações</option>
+                                    <option value="login">Logins</option>
+                                </select>
+                                
+                                <select v-model="auditFilters.type" class="filter-select-modern">
+                                    <option value="">Todos os tipos</option>
+                                    <option value="product">Produtos</option>
+                                    <option value="entry">Entradas</option>
+                                    <option value="exit">Saídas</option>
+                                    <option value="person">Pessoas</option>
+                                    <option value="user">Usuários</option>
+                                </select>
+                                
+                                <input v-model="auditFilters.dateFrom" type="date" class="filter-input-modern" placeholder="Data inicial">
+                                <input v-model="auditFilters.dateTo" type="date" class="filter-input-modern" placeholder="Data final">
+                                
+                                <button v-if="hasActiveFilters" @click="clearAuditFilters" class="btn-clear-filters">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Modern Audit Timeline -->
+                    <div class="audit-timeline">
+                        <div v-if="filteredAuditLogs.length === 0" class="empty-audit-state">
+                            <div class="empty-icon">
+                                <i class="fas fa-search"></i>
+                            </div>
+                            <h3>Nenhum registro encontrado</h3>
+                            <p>Ajuste os filtros para encontrar os registros desejados</p>
+                        </div>
+
+                        <div v-for="(log, index) in paginatedAuditLogs" :key="log.id" class="audit-entry">
+                            <div class="audit-entry-indicator">
+                                <div class="indicator-dot" :class="`dot-${log.action}`"></div>
+                                <div v-if="index < paginatedAuditLogs.length - 1" class="indicator-line"></div>
+                            </div>
+                            
+                            <div class="audit-entry-content">
+                                <div class="audit-entry-header">
+                                    <div class="audit-meta">
+                                        <span class="audit-action-badge" :class="`badge-${log.action}`">
+                                            <i :class="getActionIcon(log.action)"></i>
+                                            {{ getActionName(log.action) }}
+                                        </span>
+                                        <span class="audit-type-badge">
+                                            <i :class="getTypeIcon(log.type)"></i>
+                                            {{ getTypeName(log.type) }}
+                                        </span>
+                                    </div>
+                                    <div class="audit-timestamp">
+                                        {{ formatAuditTime(log.timestamp) }}
+                                    </div>
+                                </div>
+                                
+                                <div class="audit-entry-body">
+                                    <div class="audit-description">
+                                        {{ log.description }}
+                                    </div>
+                                    <div class="audit-user">
+                                        <i class="fas fa-user"></i>
+                                        {{ getUserName(log.userId) }}
+                                    </div>
+                                </div>
+                                
+                                <div class="audit-entry-actions">
+                                    <button @click="viewAuditDetails(log)" class="btn-audit-details">
+                                        <i class="fas fa-eye"></i>
+                                        Ver Detalhes
+                                    </button>
+                                    <button v-if="log.data && (log.data.before || log.data.after)" @click="compareChanges(log)" class="btn-audit-compare">
+                                        <i class="fas fa-code-compare"></i>
+                                        Comparar
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pagination -->
+                    <div v-if="totalAuditPages > 1" class="audit-pagination">
+                        <button @click="currentAuditPage = Math.max(1, currentAuditPage - 1)" 
+                                :disabled="currentAuditPage === 1"
+                                class="pagination-btn">
+                            <i class="fas fa-chevron-left"></i>
+                        </button>
+                        
+                        <span class="pagination-info">
+                            Página {{ currentAuditPage }} de {{ totalAuditPages }}
+                        </span>
+                        
+                        <button @click="currentAuditPage = Math.min(totalAuditPages, currentAuditPage + 1)"
+                                :disabled="currentAuditPage === totalAuditPages"
+                                class="pagination-btn">
+                            <i class="fas fa-chevron-right"></i>
+                        </button>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- Modal -->
+        <transition name="modal">
+            <div v-if="modal.show" class="modal-overlay" @click.self="closeModal">
+                <div class="modal" :class="`modal-${modal.type}`">
+                    <div class="modal-header">
+                        <h3>
+                            <i :class="modalIcon"></i>
+                            {{ modalTitle }}
+                        </h3>
+                        <button @click="closeModal" class="modal-close">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+
+                    <div class="modal-content">
+                        <!-- Product Form -->
+                        <form v-if="modal.type === 'product'" @submit.prevent="saveProduct" class="form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Código *</label>
+                                    <input v-model="forms.product.code" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Unidade *</label>
+                                    <select v-model="forms.product.unit" required>
+                                        <option v-for="u in UNITS" :key="u.code" :value="u.code">{{ u.label }}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Nome *</label>
+                                <input v-model="forms.product.name" required>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Categoria</label>
+                                    <input v-model="forms.product.category" placeholder="Ex: Material de Limpeza">
+                                </div>
+                                <div class="form-group">
+                                    <label>Ativo</label>
+                                    <select v-model="forms.product.active">
+                                        <option :value="true">Ativo</option>
+                                        <option :value="false">Inativo</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Descrição</label>
+                                <textarea v-model="forms.product.description"></textarea>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Estoque Mínimo *</label>
+                                    <input v-model.number="forms.product.minStock" type="number" min="0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Localização</label>
+                                    <input v-model="forms.product.location">
+                                </div>
+                            </div>
+                            
+                            <div class="form-actions">
+                                <button type="button" @click="closeModal" class="btn-secondary">Cancelar</button>
+                                <button type="submit" class="btn-primary">Salvar</button>
+                            </div>
+                        </form>
+
+                        <!-- Entry Form -->
+                        <form v-if="modal.type === 'entry'" @submit.prevent="saveEntry" class="form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Data *</label>
+                                    <input v-model="forms.entry.date" type="date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Responsável *</label>
+                                    <input v-model="currentUserName" readonly class="readonly-field">
+                                </div>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Documento</label>
+                                    <input v-model="forms.entry.document" placeholder="NF, Recibo, etc.">
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Produto *</label>
+                                <select v-model="forms.entry.productId" required>
+                                    <option value="">Selecione um produto</option>
+                                    <option v-for="product in products" :key="product.id" :value="product.id">
+                                        {{ product.code }} - {{ product.name }}
+                                    </option>
+                                </select>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Quantidade *</label>
+                                    <input v-model.number="forms.entry.quantity" type="number" min="1" step="0.01" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Data de Validade</label>
+                                    <input v-model="forms.entry.expirationDate" type="date">
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Observações</label>
+                                <textarea v-model="forms.entry.notes"></textarea>
+                            </div>
+                            
+                            <div class="form-actions">
+                                <button type="button" @click="closeModal" class="btn-secondary">Cancelar</button>
+                                <button type="submit" class="btn-primary">Salvar</button>
+                            </div>
+                        </form>
+
+                        <!-- Exit Form -->
+                        <form v-if="modal.type === 'exit'" @submit.prevent="saveExit" class="form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Data *</label>
+                                    <input v-model="forms.exit.date" type="date" required>
+                                </div>
+                                <div class="form-group" v-if="forms.exit.id">
+                                    <label>Número</label>
+                                    <input v-model="forms.exit.number" readonly class="readonly-field">
+                                </div>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Anexo</label>
+                                    <div class="file-upload">
+                                        <input type="file" @change="handleFileUpload" id="file-upload" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
+                                        <label for="file-upload" class="file-upload-label">
+                                            <i class="fas fa-paperclip"></i>
+                                            Anexar Arquivo
+                                        </label>
+                                        <div v-if="forms.exit.attachment" class="file-info">
+                                            <i class="fas fa-file"></i>
+                                            <span>{{ forms.exit.attachment.name }}</span>
+                                            <button type="button" @click="removeAttachment" class="btn-icon btn-danger">
+                                                <i class="fas fa-times"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Responsável *</label>
+                                    <input v-model="currentUserName" readonly class="readonly-field">
+                                </div>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Requisitante *</label>
+                                    <select v-model="forms.exit.requesterId" required>
+                                        <option value="">Selecione o requisitante</option>
+                                        <option v-for="person in people" :key="person.id" :value="person.id">
+                                            {{ person.name }} - {{ person.matricula }}
+                                        </option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Items Section -->
+                            <div class="items-section">
+                                <div class="section-header">
+                                    <h4><i class="fas fa-list"></i> Itens da Saída</h4>
+                                    <button type="button" @click="addExitItem" class="btn-sm btn-primary">
+                                        <i class="fas fa-plus"></i>
+                                        Adicionar Item
+                                    </button>
+                                </div>
+
+                                <div v-if="forms.exit.items.length > 0" class="items-list">
+                                    <div v-for="(item, index) in forms.exit.items" :key="index" class="item">
+                                        <div class="item-info">
+                                            <span class="item-name">{{ getProductName(item.productId) }}</span>
+                                            <span class="item-quantity">{{ item.quantity }} {{ getProductUnit(item.productId) }}</span>
+                                        </div>
+                                        <button type="button" @click="removeExitItem(index)" class="btn-icon btn-danger">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Add Item Form -->
+                                <div v-if="showAddItemForm" class="add-item-form">
+                                    <div class="form-row">
+                                        <div class="form-group">
+                                            <label>Produto</label>
+                                            <select v-model="newExitItem.productId">
+                                                <option value="">Selecione um produto</option>
+                                                <option v-for="product in productsWithStock" :key="product.id" :value="product.id">
+                                                    {{ product.code }} - {{ product.name }} ({{ product.stock }} {{ product.unit }})
+                                                </option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>Quantidade</label>
+                                            <input v-model.number="newExitItem.quantity" type="number" min="1" :max="getProductStock(newExitItem.productId)">
+                                        </div>
+                                    </div>
+                                    <div class="form-actions">
+                                        <button type="button" @click="cancelAddItem" class="btn-secondary">Cancelar</button>
+                                        <button type="button" @click="confirmAddItem" class="btn-primary">Adicionar</button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Observações</label>
+                                <textarea v-model="forms.exit.notes"></textarea>
+                            </div>
+                            
+                            <div class="form-actions">
+                                <button type="button" @click="closeModal" class="btn-secondary">Cancelar</button>
+                                <button type="submit" class="btn-primary">Salvar</button>
+                            </div>
+                        </form>
+
+                        <!-- Person Form -->
+                        <form v-if="modal.type === 'person'" @submit.prevent="savePerson" class="form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Nome *</label>
+                                    <input v-model="forms.person.name" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Matrícula *</label>
+                                    <input v-model="forms.person.matricula" required>
+                                </div>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Email</label>
+                                    <input v-model="forms.person.email" type="email">
+                                </div>
+                                <div class="form-group">
+                                    <label>Telefone</label>
+                                    <input v-model="forms.person.phone">
+                                </div>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Cargo</label>
+                                    <input v-model="forms.person.position">
+                                </div>
+                                <div class="form-group">
+                                    <label>Setor</label>
+                                    <input v-model="forms.person.sector">
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Departamento</label>
+                                <input v-model="forms.person.department">
+                            </div>
+                            
+                            <div class="form-actions">
+                                <button type="button" @click="closeModal" class="btn-secondary">Cancelar</button>
+                                <button type="submit" class="btn-primary">Salvar</button>
+                            </div>
+                        </form>
+
+                        <!-- User Form -->
+                        <form v-if="modal.type === 'user'" @submit.prevent="saveUser" class="form">
+                            <div class="form-group">
+                                <label>Pessoa *</label>
+                                <select v-model="forms.user.personId" required>
+                                    <option value="">Selecione uma pessoa</option>
+                                    <option v-for="person in availablePeople" :key="person.id" :value="person.id">
+                                        {{ person.name }}
+                                    </option>
+                                </select>
+                            </div>
+                            
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Usuário *</label>
+                                    <input v-model="forms.user.username" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Nível de Acesso *</label>
+                                    <select v-model="forms.user.role" required>
+                                        <option value="user">Usuário</option>
+                                        <option value="admin">Administrador</option>
+                                        <option value="master">Master</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>Senha {{ forms.user.id ? '(deixe vazio para manter atual)' : '*' }}</label>
+                                <input v-model="forms.user.password" type="password" :required="!forms.user.id">
+                            </div>
+                            
+                            <div class="form-actions">
+                                <button type="button" @click="closeModal" class="btn-secondary">Cancelar</button>
+                                <button type="submit" class="btn-primary">Salvar</button>
+                            </div>
+                        </form>
+
+                        <!-- View Mode -->
+                        <div v-if="modal.mode === 'view'" class="view-content">
+                            <!-- Entry View -->
+                            <div v-if="modal.type === 'entry'">
+                                <div class="detail-grid">
+                                    <div class="detail-item">
+                                        <label>Data:</label>
+                                        <span>{{ formatDate(forms.entry.date) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Hora:</label>
+                                        <span>{{ forms.entry.time }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Documento:</label>
+                                        <span>{{ forms.entry.document || '-' }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Produto:</label>
+                                        <span>{{ getProductName(forms.entry.productId) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Quantidade:</label>
+                                        <span>{{ forms.entry.quantity }} {{ getProductUnit(forms.entry.productId) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Responsável:</label>
+                                        <span>{{ getPersonName(forms.entry.responsibleId) }}</span>
+                                    </div>
+                                    <div class="detail-item full-width">
+                                        <label>Observações:</label>
+                                        <span>{{ forms.entry.notes || '-' }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Exit View -->
+                            <div v-if="modal.type === 'exit'">
+                                <div class="detail-grid">
+                                    <div class="detail-item">
+                                        <label>Número:</label>
+                                        <span>#{{ forms.exit.number || forms.exit.id.substring(0, 8) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Data:</label>
+                                        <span>{{ formatDate(forms.exit.date) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Hora:</label>
+                                        <span>{{ forms.exit.time }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Requisitante:</label>
+                                        <span>{{ getPersonName(forms.exit.requesterId) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Responsável:</label>
+                                        <span>{{ getPersonName(forms.exit.responsibleId) }}</span>
+                                    </div>
+                                    <div class="detail-item">
+                                        <label>Status:</label>
+                                        <span class="badge" :class="`badge-${forms.exit.status}`">
+                                            {{ forms.exit.status === 'pending' ? 'Pendente' : 'Concluída' }}
+                                        </span>
+                                    </div>
+                                    <div class="detail-item full-width">
+                                        <label>Observações:</label>
+                                        <span>{{ forms.exit.notes || '-' }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="items-detail">
+                                    <h4><i class="fas fa-list"></i> Itens</h4>
+                                    <div class="table-container">
+                                        <table>
+                                            <thead>
+                                                <tr>
+                                                    <th>Produto</th>
+                                                    <th>Quantidade</th>
+                                                    <th>Unidade</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr v-for="item in forms.exit.items" :key="item.productId">
+                                                    <td>{{ getProductName(item.productId) }}</td>
+                                                    <td>{{ item.quantity }}</td>
+                                                    <td>{{ getProductUnit(item.productId) }}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+        <!-- Modern Audit Detail Modal -->
+        <transition name="modal">
+            <div v-if="auditDetailModal.show" class="modal-overlay audit-modal-overlay" @click.self="closeAuditDetail">
+                <div class="audit-detail-modal">
+                    <div class="audit-detail-header">
+                        <div class="audit-detail-title">
+                            <i :class="getActionIcon(auditDetailModal.log.action)"></i>
+                            <h2>Detalhes da Auditoria</h2>
+                        </div>
+                        <div class="audit-detail-controls">
+                            <button @click="printAuditDetail" class="btn-audit-print">
+                                <i class="fas fa-print"></i>
+                            </button>
+                            <button @click="closeAuditDetail" class="btn-audit-close">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="audit-detail-content">
+                        <div class="audit-basic-info">
+                            <div class="info-grid">
+                                <div class="info-item">
+                                    <label>ID do Registro</label>
+                                    <span class="mono">{{ auditDetailModal.log.id }}</span>
+                                </div>
+                                <div class="info-item">
+                                    <label>Data e Hora</label>
+                                    <span>{{ formatDateTime(auditDetailModal.log.timestamp) }}</span>
+                                </div>
+                                <div class="info-item">
+                                    <label>Usuário</label>
+                                    <span>{{ getUserName(auditDetailModal.log.userId) }}</span>
+                                </div>
+                                <div class="info-item">
+                                    <label>Ação</label>
+                                    <span class="audit-action-badge" :class="`badge-${auditDetailModal.log.action}`">
+                                        <i :class="getActionIcon(auditDetailModal.log.action)"></i>
+                                        {{ getActionName(auditDetailModal.log.action) }}
+                                    </span>
+                                </div>
+                                <div class="info-item">
+                                    <label>Tipo</label>
+                                    <span class="audit-type-badge">
+                                        <i :class="getTypeIcon(auditDetailModal.log.type)"></i>
+                                        {{ getTypeName(auditDetailModal.log.type) }}
+                                    </span>
+                                </div>
+                                <div class="info-item full-width">
+                                    <label>Descrição</label>
+                                    <span>{{ auditDetailModal.log.description }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Changes Comparison -->
+                        <div v-if="auditDetailModal.log.action === 'update' && auditDetailModal.log.data.before && auditDetailModal.log.data.after" 
+                             class="audit-changes-section">
+                            <h3><i class="fas fa-code-compare"></i> Alterações Realizadas</h3>
+                            
+                            <div class="changes-container">
+                                <div v-for="change in getFormattedChanges(auditDetailModal.log.data)" :key="change.field" class="change-item">
+                                    <div class="change-field">
+                                        <i :class="change.icon"></i>
+                                        {{ change.label }}
+                                    </div>
+                                    
+                                    <div class="change-comparison">
+                                        <div class="change-before">
+                                            <label>Antes</label>
+                                            <div class="change-value" v-html="change.before"></div>
+                                        </div>
+                                        <div class="change-arrow">
+                                            <i class="fas fa-arrow-right"></i>
+                                        </div>
+                                        <div class="change-after">
+                                            <label>Depois</label>
+                                            <div class="change-value" v-html="change.after"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Creation/Deletion Data -->
+                        <div v-else-if="auditDetailModal.log.data.after || auditDetailModal.log.data.before" class="audit-data-section">
+                            <h3>
+                                <i :class="auditDetailModal.log.action === 'create' ? 'fas fa-plus' : 'fas fa-trash'"></i>
+                                {{ auditDetailModal.log.action === 'create' ? 'Dados Criados' : 'Dados Excluídos' }}
+                            </h3>
+                            
+                            <div class="data-display">
+                                <div v-for="item in getFormattedData(auditDetailModal.log.data)" :key="item.field" class="data-item">
+                                    <label>{{ item.label }}</label>
+                                    <div v-html="item.value"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+        <!-- Changes Comparison Modal -->
+        <transition name="modal">
+            <div v-if="changesModal.show" class="modal-overlay" @click.self="closeChangesModal">
+                <div class="changes-modal">
+                    <div class="changes-modal-header">
+                        <h2><i class="fas fa-code-compare"></i> Comparação de Alterações</h2>
+                        <button @click="closeChangesModal" class="btn-modal-close">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="changes-modal-content">
+                        <div v-for="change in changesModal.changes" :key="change.field" class="comparison-row">
+                            <div class="comparison-field">
+                                <i :class="change.icon"></i>
+                                {{ change.label }}
+                            </div>
+                            <div class="comparison-values">
+                                <div class="comparison-before">
+                                    <span class="comparison-label">Antes</span>
+                                    <div class="comparison-content" v-html="change.before"></div>
+                                </div>
+                                <div class="comparison-after">
+                                    <span class="comparison-label">Depois</span>
+                                    <div class="comparison-content" v-html="change.after"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+        <!-- Product History Modal -->
+        <transition name="modal">
+            <div v-if="productHistoryModal.show" class="modal-overlay" @click.self="closeProductHistory">
+                <div class="product-history-modal">
+                    <div class="modal-header">
+                        <h3>
+                            <i class="fas fa-history"></i>
+                            Histórico do Produto
+                        </h3>
+                        <button @click="closeProductHistory" class="modal-close">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <div class="modal-content">
+                        <div class="detail-grid">
+                            <div class="detail-item full-width">
+                                <label>Produto:</label>
+                                <span>{{ productHistoryModal.product ? productHistoryModal.product.name : '-' }}</span>
+                            </div>
+                        </div>
+
+                        <div class="table-container" style="margin-top:12px;">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Data</th>
+                                        <th>Tipo</th>
+                                        <th>Quantidade</th>
+                                        <th>Unidade</th>
+                                        <th>Referência</th>
+                                        <th>Usuário</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(h, idx) in productHistoryModal.history" :key="idx">
+                                        <td>{{ formatDate(h.date) }}</td>
+                                        <td>{{ h.type }}</td>
+                                        <td>{{ h.quantity }}</td>
+                                        <td>{{ h.unit }}</td>
+                                        <td>{{ h.reference }}</td>
+                                        <td>{{ h.user }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="form-actions" style="margin-top:12px;">
+                            <button type="button" @click="printProductHistory(productHistoryModal.product.id)" class="btn-secondary">Imprimir</button>
+                            <button type="button" @click="closeProductHistory" class="btn-primary">Fechar</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+        <!-- Confirm Dialog -->
+        <transition name="modal">
+            <div v-if="confirmDialog.show" class="modal-overlay">
+                <div class="modal modal-confirm">
+                    <div class="modal-header">
+                        <h3>
+                            <i class="fas fa-exclamation-triangle"></i>
+                            Confirmar Ação
+                        </h3>
+                    </div>
+                    <div class="modal-content">
+                        <p>{{ confirmDialog.message }}</p>
+                        <div class="form-actions">
+                            <button @click="confirmDialog.show = false" class="btn-secondary">Cancelar</button>
+                            <button @click="confirmAction" class="btn-danger">Confirmar</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </transition>
+    </div>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>
